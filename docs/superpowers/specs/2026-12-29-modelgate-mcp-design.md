@@ -95,8 +95,8 @@ A policy is JSON:
 
 ### MCP surface
 
-**Tools** (names kebab/snake as registered by SDK; all return JSON-serializable dicts/text):
-`whoami`, `register_dataset`, `list_datasets`, `get_dataset`, `log_run`, `list_runs`, `get_run`, `compare_runs`, `audit_reproducibility`, `register_model`, `list_models`, `get_model`, `record_evaluation`, `list_evaluations`, `upsert_policy`, `list_policies`, `get_policy`, `promotion_check`, `promote_model`, `get_lineage`, `generate_model_card`, `search`, `get_overview`, `get_audit_log`.
+**Tools** (26, names as registered by SDK; all return JSON-serializable dicts/text):
+`whoami`, `register_dataset`, `list_datasets`, `get_dataset`, `log_run`, `list_runs`, `get_run`, `compare_runs`, `audit_reproducibility`, `get_latest_reproducibility_audit`, `register_model`, `list_models`, `get_model`, `record_evaluation`, `list_evaluations`, `upsert_policy`, `get_policy`, `list_policies`, `promotion_check`, `promote_model`, `list_promotions`, `get_lineage`, `generate_model_card`, `search`, `get_overview`, `get_audit_log`.
 
 **Resources** (URI templates): `modelgate://models`, `modelgate://models/{name}`, `modelgate://models/{name}/card`, `modelgate://runs/{run_id}`, `modelgate://datasets/{dataset_id}`, `modelgate://policies`, `modelgate://audit`.
 
