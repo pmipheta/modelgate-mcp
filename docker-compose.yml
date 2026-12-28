@@ -1,0 +1,24 @@
+name: modelgate
+
+services:
+  modelgate:
+    build: .
+    image: modelgate-mcp:local
+    restart: unless-stopped
+    command: ["serve", "--transport", "http"]
+    environment:
+      MODELGATE_HOST: 0.0.0.0
+      MODELGATE_PORT: "8787"
+      MODELGATE_DATA_DIR: /data
+      MODELGATE_DB_PATH: /data/modelgate.db
+      MODELGATE_ARTIFACT_DIR: /data/artifacts
+      MODELGATE_ARTIFACT_ROOTS: /data/artifacts
+      MODELGATE_ALLOWED_HOSTS: "127.0.0.1:8787,localhost:8787"
+      MODELGATE_ALLOWED_ORIGINS: "http://127.0.0.1:8787,http://localhost:8787"
+    volumes:
+      - modelgate-data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+
+volumes:
+  modelgate-data:

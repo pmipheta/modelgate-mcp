@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "modelgate-mcp"
+version = "0.1.0"
+description = "MCP-native governance and provenance control plane for AI/ML workflows: datasets, experiments, lineage, promotion gates, reproducibility audits and model cards."
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Princesapat Miphetattamongkhon" }]
+dependencies = [
+  "mcp>=2.4,<3",
+  "typer>=0.12,<1.0",
+]
+
+[project.scripts]
+modelgate = "modelgate_mcp.cli:main"
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=5.0",
+  "ruff>=0.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/modelgate_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+  "integration: spawns a real MCP server subprocess or HTTP server",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["modelgate_mcp"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = ["pragma: no cover", "if __name__ == .__main__.:", "raise NotImplementedError"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/modelgate_mcp/dashboard.py" = ["E501"]
+"src/modelgate_mcp/mcp_server.py" = ["E501"]
+"src/modelgate_mcp/cli.py" = ["B008", "E501"]
+"tests/*" = ["E501"]
+"src/modelgate_mcp/service.py" = ["E501"]
+"src/modelgate_mcp/metrics.py" = ["E501"]

@@ -1,0 +1,12 @@
+﻿whoami: {'name': 'owner', 'role': 'admin', 'token_id': 'tok_15046e93e958'}
+{
+  "dataset": "ds_33505a6ac5bde9b2",
+  "run": "run_c11e8afb12de651f",
+  "model": "fraud-detector v1",
+  "reproducibility_passed": true,
+  "gate_passed": true,
+  "promotion": "approved -> production",
+  "lineage_nodes": 6,
+  "card_head": "# Model Card \u2014 fraud-detector v1"
+}
+

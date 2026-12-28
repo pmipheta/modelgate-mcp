@@ -24,7 +24,7 @@ None of them is an MCP server or a governance/registry system. ModelGate intenti
 4. Track **datasets → runs → model versions → evaluations → policy gates → promotions**, with lineage and model-card generation.
 5. Role-based bearer API tokens: viewer, operator, approver, admin. Tokens are stored hashed and shown once.
 6. Policy-gated promotion: metric thresholds, required evaluations, reproducibility audit requirement, artifact hash requirement; rejected attempts are recorded.
-7. Production hygiene: structured errors, input validation, bounded limits, streaming file hashing, Prometheus metrics, health endpoints, JSON logs, Docker image, CI, docs, tests, and an optional read-only dashboard.
+7. Production hygiene: structured errors, input validation, bounded limits, streaming file hashing, Prometheus metrics with bounded labels, health endpoints, snapshot-consistent reads/exports, Docker image, CI, docs, tests, and an optional read-only dashboard.
 8. Easy demo: seeded example workflow script and client configuration examples for MCP hosts.
 
 ## Non-goals
@@ -95,8 +95,8 @@ A policy is JSON:
 
 ### MCP surface
 
-**Tools** (names kebab/snake as registered by SDK; all return JSON-serializable dicts/text):
-`whoami`, `register_dataset`, `list_datasets`, `get_dataset`, `log_run`, `list_runs`, `get_run`, `compare_runs`, `audit_reproducibility`, `register_model`, `list_models`, `get_model`, `record_evaluation`, `list_evaluations`, `upsert_policy`, `list_policies`, `get_policy`, `promotion_check`, `promote_model`, `get_lineage`, `generate_model_card`, `search`, `get_overview`, `get_audit_log`.
+**Tools** (26, names as registered by SDK; all return JSON-serializable dicts/text):
+`whoami`, `register_dataset`, `list_datasets`, `get_dataset`, `log_run`, `list_runs`, `get_run`, `compare_runs`, `audit_reproducibility`, `get_latest_reproducibility_audit`, `register_model`, `list_models`, `get_model`, `record_evaluation`, `list_evaluations`, `upsert_policy`, `get_policy`, `list_policies`, `promotion_check`, `promote_model`, `list_promotions`, `get_lineage`, `generate_model_card`, `search`, `get_overview`, `get_audit_log`.
 
 **Resources** (URI templates): `modelgate://models`, `modelgate://models/{name}`, `modelgate://models/{name}/card`, `modelgate://runs/{run_id}`, `modelgate://datasets/{dataset_id}`, `modelgate://policies`, `modelgate://audit`.
 
@@ -110,7 +110,7 @@ A policy is JSON:
 
 ### Observability and operations
 
-JSON logs, request/tool counters in Prometheus text format (`modelgate_tool_calls_total`, `modelgate_tool_errors_total`, `modelgate_http_requests_total`, process info), `/healthz`, `/readyz` checking DB, `/version`. Dockerfile (non-root), optional compose file, MIT license, GitHub Actions CI (ruff, pytest coverage gate, MCP stdio+HTTP integration, Docker build), README, docs/architecture.md, docs/security.md, docs/mcp-clients.md, docs/interview-guide.md.
+Request/tool counters in Prometheus text format (`modelgate_tool_calls_total{tool,role,outcome}`, `modelgate_http_requests_total{method,path,status}`, `modelgate_uptime_seconds`, `modelgate_build_info`), `/healthz`, `/readyz` checking DB, `/version`. Dockerfile (non-root), optional compose file, MIT license, GitHub Actions CI (ruff, pytest coverage gate, MCP stdio+HTTP integration, Docker build), README, docs/architecture.md, docs/security.md, docs/mcp-clients.md, docs/interview-guide.md.
 
 ## Approaches considered
 
