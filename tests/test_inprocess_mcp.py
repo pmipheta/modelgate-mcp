@@ -168,8 +168,37 @@ async def test_inprocess_mcp_tools_resources_prompts_and_errors(service, admin):
         )
         assert missing_policy.is_error is True and "not_found" in missing_policy.content[0].text
 
-        with pytest.raises(Exception):  # noqa: B017 - SDK wraps resource errors
+        with pytest.raises(Exception) as resource_error:  # noqa: B017 - SDK wraps resource errors
             await client.read_resource("modelgate://runs/run_missing")
+        assert "run_missing" in str(resource_error.value) or "not_found" in str(
+            resource_error.value
+        )
+
+        # Gate rejection carries structured details in the tool error and records the rejection.
+        await call_tool(
+            client,
+            "register_model",
+            {"name": "weak-model", "task": "binary classification", "artifact_sha256": "d" * 64},
+        )
+        await call_tool(
+            client,
+            "record_evaluation",
+            {"model": "weak-model", "version": 1, "metrics": {"pr_auc": 0.60}},
+        )
+        await call_tool(
+            client,
+            "upsert_policy",
+            {"name": "strict-metric", "rules": {"min_metrics": {"pr_auc": 0.75}}},
+        )
+        failed = await client.call_tool(
+            "promote_model", {"model": "weak-model", "version": 1, "policy": "strict-metric"}
+        )
+        assert failed.is_error is True
+        error_text = failed.content[0].text
+        assert "gate_failed" in error_text and "min_metric:pr_auc" in error_text
+        assert "expected" in error_text and "0.75" in error_text
+        rejected = await call_tool(client, "get_audit_log", {"action": "promotion.rejected"})
+        assert rejected["total"] == 1
 
     # A server with no default principal rejects calls when no middleware identity exists.
     bare = build_mcp_server(service)
@@ -242,8 +271,11 @@ async def test_inprocess_http_routes_auth_dashboard_and_metrics(settings, servic
         assert status == 422
         status, _, body = raw("GET", base + "/api/overview", token="mg_invalid")
         assert status == 401
+        status, _, _ = raw("GET", base + "/not-a-real-path-123")
+        assert status == 401
         status, _, body = raw("GET", base + "/metrics", token=viewer_token)
         assert status == 200 and "modelgate_tool_calls_total" in body
+        assert 'path="/other"' in body and "not-a-real-path-123" not in body
 
         async with Client(f"{base}/mcp", auth=BearerAuth(viewer_token)) as viewer_client:
             denied = await viewer_client.call_tool(

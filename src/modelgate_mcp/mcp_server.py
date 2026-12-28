@@ -54,18 +54,32 @@ def build_mcp_server(
             raise ToolError("unauthorized: a valid bearer token is required")
         return principal
 
-    def call(name: str, method: str, *args: Any, **kwargs: Any) -> Any:
+    def role_label() -> str:
+        principal = current_principal() or default_principal
+        return principal.role if principal is not None else "none"
+
+    def invoke(method: str, *args: Any, **kwargs: Any) -> Any:
         principal = actor()
-        fn = getattr(service, method)
+        return getattr(service, method)(principal, *args, **kwargs)
+
+    def call(name: str, method: str, *args: Any, **kwargs: Any) -> Any:
         try:
-            result = fn(principal, *args, **kwargs)
+            result = invoke(method, *args, **kwargs)
         except ModelGateError as exc:
-            metrics.inc_tool(name, principal.role, False)
-            raise ToolError(f"{exc.code}: {exc.message}") from exc
-        except Exception:
-            metrics.inc_tool(name, principal.role, False)
+            metrics.inc_tool(name, role_label(), False)
+            detail = f"{exc.code}: {exc.message}"
+            if exc.details is not None:
+                detail += " | details=" + json.dumps(
+                    exc.details, ensure_ascii=False, default=str, sort_keys=True
+                )
+            raise ToolError(detail) from exc
+        except ToolError:
+            metrics.inc_tool(name, role_label(), False)
             raise
-        metrics.inc_tool(name, principal.role, True)
+        except Exception:
+            metrics.inc_tool(name, role_label(), False)
+            raise
+        metrics.inc_tool(name, role_label(), True)
         return result
 
     # ------------------------------------------------------------------ tools
@@ -273,11 +287,11 @@ def build_mcp_server(
     @mcp.tool()
     def promote_model(
         model: str,
-        version: int | None = None,
+        version: int,
         policy: str = "default",
         approval_note: str = "",
     ) -> dict[str, Any]:
-        """Promote a model version to production if its policy gate passes. Records rejections too. Requires approver role."""
+        """Promote an explicitly pinned model version to production if its policy gate passes. Records rejections too. Requires approver role."""
         return call("promote_model", "promote_model", model, version, policy, approval_note)
 
     @mcp.tool()
@@ -345,7 +359,7 @@ def build_mcp_server(
         mime_type="application/json",
     )
     def models_resource() -> str:
-        return resource(lambda: call("list_models", "list_models"))
+        return resource(lambda: invoke("list_models"))
 
     @mcp.resource(
         "modelgate://models/{name}",
@@ -354,7 +368,7 @@ def build_mcp_server(
         mime_type="application/json",
     )
     def model_resource(name: str) -> str:
-        return resource(lambda: call("get_model", "get_model", name))
+        return resource(lambda: invoke("get_model", name))
 
     @mcp.resource(
         "modelgate://models/{name}/card",
@@ -363,9 +377,7 @@ def build_mcp_server(
         mime_type="text/markdown",
     )
     def model_card_resource(name: str) -> str:
-        return resource(
-            lambda: call("generate_model_card", "generate_model_card", name), json_result=False
-        )
+        return resource(lambda: invoke("generate_model_card", name), json_result=False)
 
     @mcp.resource(
         "modelgate://runs/{run_id}",
@@ -374,7 +386,7 @@ def build_mcp_server(
         mime_type="application/json",
     )
     def run_resource(run_id: str) -> str:
-        return resource(lambda: call("get_run", "get_run", run_id))
+        return resource(lambda: invoke("get_run", run_id))
 
     @mcp.resource(
         "modelgate://datasets/{dataset_id}",
@@ -383,7 +395,7 @@ def build_mcp_server(
         mime_type="application/json",
     )
     def dataset_resource(dataset_id: str) -> str:
-        return resource(lambda: call("get_dataset", "get_dataset", dataset_id))
+        return resource(lambda: invoke("get_dataset", dataset_id))
 
     @mcp.resource(
         "modelgate://policies",
@@ -392,7 +404,7 @@ def build_mcp_server(
         mime_type="application/json",
     )
     def policies_resource() -> str:
-        return resource(lambda: call("list_policies", "list_policies"))
+        return resource(lambda: invoke("list_policies"))
 
     @mcp.resource(
         "modelgate://audit",
@@ -401,7 +413,7 @@ def build_mcp_server(
         mime_type="application/json",
     )
     def audit_resource() -> str:
-        return resource(lambda: call("get_audit_log", "get_audit_log", limit=50))
+        return resource(lambda: invoke("get_audit_log", limit=50))
 
     # ---------------------------------------------------------------- prompts
     @mcp.prompt(

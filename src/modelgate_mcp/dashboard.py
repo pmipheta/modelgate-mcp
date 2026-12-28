@@ -96,7 +96,7 @@ footer { color:var(--muted); font-size:11px; text-align:center; padding:8px 0 28
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
-      if (k === "text") { node.textContent = attrs[k]; } else if (k === "className") { node.className = attrs[k]; } else { node.setAttribute(k, attrs[k]); }
+      if (k === "text") { node.textContent = attrs[k]; } else if (k === "className") { node.className = attrs[k]; } else if (k === "attrs" && attrs[k] && typeof attrs[k] === "object") { Object.keys(attrs[k]).forEach(function (a) { node.setAttribute(a, attrs[k][a]); }); } else if (attrs[k] !== false && attrs[k] !== null && attrs[k] !== undefined) { node.setAttribute(k, attrs[k]); }
     });
     (children || []).forEach(function (child) { if (child) { node.appendChild(child); } });
     return node;
@@ -107,9 +107,19 @@ footer { color:var(--muted); font-size:11px; text-align:center; padding:8px 0 28
     byId("sign-out").className = ok ? "" : "hidden";
   }
   function badge(stage) { return el("span", { className: "badge " + (stage || ""), text: stage || "—" }); }
+  function resetView() {
+    ["stat-datasets", "stat-runs", "stat-models", "stat-production", "stat-evals", "stat-policies"].forEach(function (id) { byId(id).textContent = "—"; });
+    ["models", "runs", "audit"].forEach(function (id) { byId(id).replaceChildren(); });
+    var dialog = byId("card-dialog"); if (dialog.open) { dialog.close(); }
+    byId("card-body").textContent = "";
+  }
   async function api(path) {
     var res = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-    if (!res.ok) { var body = {}; try { body = await res.json(); } catch (e) {} throw new Error(body.error || ("HTTP " + res.status)); }
+    if (res.status === 401) {
+      token = ""; try { sessionStorage.removeItem(KEY); } catch (e) {}
+      setConnected(false); resetView(); throw new Error("unauthorized");
+    }
+    if (!res.ok) { var body = {}; try { body = await res.json(); } catch (e) {} throw new Error(body.message || body.detail || body.error || ("HTTP " + res.status)); }
     return res.json();
   }
   function table(headers, rows, emptyText) {
@@ -159,8 +169,8 @@ footer { color:var(--muted); font-size:11px; text-align:center; padding:8px 0 28
       renderModels(results[1]); renderRuns(results[2]); renderAudit(results[3]);
       setConnected(true); showError("");
     } catch (err) {
-      if (String(err.message).indexOf("401") !== -1) { token = ""; try { sessionStorage.removeItem(KEY); } catch (e) {} }
-      setConnected(false); showError("Could not load the ledger: " + err.message);
+      setConnected(false);
+      showError(err.message === "unauthorized" ? "Token was rejected or revoked. Enter a valid bearer token." : ("Could not load the ledger: " + err.message));
     }
   }
   async function openCard(name, version) {
@@ -178,7 +188,7 @@ footer { color:var(--muted); font-size:11px; text-align:center; padding:8px 0 28
     try { sessionStorage.setItem(KEY, token); } catch (e) {}
     refresh();
   });
-  byId("sign-out").addEventListener("click", function () { token = ""; try { sessionStorage.removeItem(KEY); } catch (e) {} setConnected(false); showError(""); });
+  byId("sign-out").addEventListener("click", function () { token = ""; try { sessionStorage.removeItem(KEY); } catch (e) {} setConnected(false); resetView(); showError(""); });
   byId("card-close").addEventListener("click", function () { byId("card-dialog").close(); });
   if (token) { refresh(); } else { setConnected(false); }
 })();

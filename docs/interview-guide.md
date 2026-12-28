@@ -22,7 +22,7 @@
 4. `record_evaluation` adds evaluation metrics and a hashed report.
 5. `upsert_policy` (approver) defines metric thresholds, required evaluation, reproducibility audit and artifact hash.
 6. `audit_reproducibility` compares a candidate manifest (dataset hashes, code, env, params) and records pass/fail checks.
-7. `promotion_check` evaluates the gate read-only; `promote_model` (approver) either promotes, archives the previous production version and records events, or records a rejection and leaves the stage unchanged.
+7. `promotion_check` evaluates the gate read-only; `promote_model` (approver, explicit `version` required) either promotes, archives the previous production version and records events, or records a rejection with full check details and leaves the stage unchanged.
 8. `get_lineage` / `generate_model_card` / `get_audit_log` / dashboard explain the result.
 
 ## Likely interview questions
@@ -37,7 +37,7 @@ Existing projects produce models/evals; ModelGate is the auditable approval boun
 Bearer tokens are random `mg_` secrets; only SHA-256 hashes are stored. Roles are checked in the service layer for every operation. HTTP middleware authenticates before MCP JSON-RPC is processed. stdio is trusted local mode unless `MODELGATE_TOKEN` is supplied. Dashboard APIs are protected; HTML has no data.
 
 **How do you avoid unsafe promotion?**
-`promote_model` requires an approver/admin principal. The gate evaluates latest evaluation metrics, required metric thresholds, artifact SHA-256 and the latest reproducibility audit. If any check fails, the rejection and checks are committed to `promotion_events` and the audit trail, the stage stays unchanged, and the tool returns a structured error. On success, the previous production version is archived in the same transaction.
+`promote_model` requires an approver/admin principal and an explicit reviewed version (no implicit "latest" promotion). The gate evaluates latest evaluation metrics, required metric thresholds, artifact SHA-256 and the latest reproducibility audit. If any check fails, the rejection and checks are committed to `promotion_events` and the audit trail, the stage stays unchanged, and the tool returns a structured error. On success, the previous production version is archived in the same transaction.
 
 **Why SQLite? What would you change at scale?**
 Single-node WAL with `BEGIN IMMEDIATE` gives simple, atomic invariants with no extra infrastructure and is easy to run locally/in Docker. At team scale I would move to Postgres with row-level locking and migrations, add OAuth/OIDC and token expiry/rotation, and split artifact/object storage (S3/GCS) from metadata.
@@ -66,4 +66,4 @@ Fraud Lens measures and serves fraud predictions; ModelGate can register its dat
 
 - Built **ModelGate MCP**, a Model Context Protocol governance server (Python, MCP SDK 2.x, SQLite WAL, Docker, GitHub Actions) exposing **26 tools, 7 resources and 3 prompts** over stdio and authenticated Streamable HTTP for dataset, experiment, model, evaluation and promotion workflows.
 - Implemented a durable provenance ledger with canonical manifests, streaming artifact fingerprinting, reproducibility audits, lineage graphs and generated model cards; enforced **role-separated, policy-gated production promotion** with recorded rejections and automatic archival of superseded versions.
-- Hardened with hashed bearer tokens (viewer/operator/approver/admin), pure-ASGI auth middleware, bounded inputs and artifact allowlisting; validated with **34 tests** including real stdio/HTTP MCP integration and **87%+ coverage**, a browser-tested read-only dashboard, Prometheus metrics and Docker/CI.
+- Hardened with hashed bearer tokens (viewer/operator/approver/admin), pure-ASGI auth middleware, bounded inputs and artifact allowlisting; validated with **43 tests** including real stdio/HTTP MCP integration and **87%+ coverage**, a manually browser-checked read-only dashboard, Prometheus metrics and Docker/CI.

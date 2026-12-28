@@ -16,9 +16,9 @@ It complements model-training, LLM-serving and analytics projects (for example a
 - **Real MCP, not a REST wrapper.** Built on the official MCP Python SDK 2.x with **26 tools**, **7 resources** (including URI templates) and **3 prompts** over both **stdio** and **Streamable HTTP** (`/mcp`).
 - **End-to-end ML governance.** `dataset → run → reproducibility audit → model version → evaluation → policy gate → promotion → model card`, with a lineage graph and append-only audit trail.
 - **Human-in-the-loop gates.** `promote_model` needs an `approver` bearer token and a passing policy (metric thresholds, required evaluations, reproducibility audit, artifact hash). Rejected attempts are recorded, not lost.
-- **Security by design.** Hashed-at-rest bearer tokens with `viewer / operator / approver / admin` roles, constant-time-free lookup by SHA-256 hash, 401 before MCP processing, artifact-root allowlisting, bounded pages/JSON sizes, audit trail and optional read-only dashboard.
-- **Production hygiene.** SQLite WAL with serialized `BEGIN IMMEDIATE` transactions and schema versioning, canonical JSON manifests, streaming file hashing, Prometheus metrics, `/healthz`/`/readyz`, JSON logs, Docker image, non-root container and GitHub Actions CI.
-- **Tested like a real service.** Unit + real subprocess stdio + real Streamable HTTP integration + in-process browser-checked dashboard; **34 tests**, **87%+ branch coverage**, ruff clean.
+- **Security by design.** Bearer tokens stored only as SHA-256 hashes with `viewer / operator / approver / admin` roles, 401 before MCP processing, artifact-root allowlisting, bounded pages/JSON sizes, audited token lifecycle and an append-only audit trail.
+- **Production hygiene.** SQLite WAL with serialized `BEGIN IMMEDIATE` transactions and schema versioning, snapshot-consistent reads/exports, canonical JSON manifests, streaming file hashing, Prometheus metrics with bounded labels, `/healthz`/`/readyz`, Docker image, non-root container and GitHub Actions CI.
+- **Tested like a real service.** Unit + real subprocess stdio + real Streamable HTTP integration + in-process MCP/HTTP tests + a manual real-browser dashboard check; **43 tests**, **87%+ branch coverage**, ruff clean.
 
 ## Quickstart
 
@@ -122,7 +122,7 @@ See [docs/mcp-clients.md](docs/mcp-clients.md) for host configuration and [docs/
 2. `log_run` — params, finite numeric metrics, code version, environment hash, dataset refs and manifest. The server stores a canonical manifest hash.
 3. `audit_reproducibility` — compare a candidate rerun manifest (dataset hash map/list, code version, env hash, params) against the recorded run; a pass/fail audit is persisted.
 4. `register_model` / `record_evaluation` — immutable versions linked to a run and artifact SHA-256, with evaluation metrics on a dataset.
-5. `upsert_policy` (approver) → `promotion_check` → `promote_model` (approver) — thresholds and evidence are checked; a failed gate records a rejection and leaves the stage unchanged; a successful promotion archives the previous production version of that model and appends an audit event.
+5. `upsert_policy` (approver) → `promotion_check` → `promote_model` (approver, with an explicit reviewed `version`) — thresholds and evidence are checked; a failed gate records a rejection with full check details and leaves the stage unchanged; a successful promotion archives the previous production version of that model and appends an audit event.
 6. `get_lineage`, `generate_model_card`, `search`, `get_audit_log` — explainability for reviewers and interviewers.
 
 Example policy:
@@ -230,10 +230,10 @@ pytest -q --cov=modelgate_mcp --cov-report=term-missing --cov-fail-under=80
 - **Unit tests** for settings, hashed tokens/roles, artifact fingerprinting, ledger rules, lineage, model cards, gates, rejections, archival and search.
 - **Real stdio integration**: spawns `modelgate serve --transport stdio` and drives the full workflow (including resources/prompts and viewer denial) using the official MCP SDK client.
 - **Real Streamable HTTP integration**: spawns `modelgate serve --transport http`, verifies 401s, bearer auth, dashboard APIs, metrics and MCP over HTTP.
-- **In-process SDK/uvicorn tests** cover every MCP tool/resource/prompt and every HTTP route; a real browser check verifies the dashboard (token login, models, runs, audit, model-card modal, 0 overflow).
+- **In-process SDK/uvicorn tests** cover every MCP tool/resource/prompt and every HTTP route; a manual Edge-browser check verifies the dashboard (token login, models, runs, audit, model-card modal, 0 overflow). Evidence is in `docs/evidence/dashboard-browser-check.txt`; it is not part of the automated CI suite.
 - **CI** runs lint, all tests with coverage gate and a Docker image build on every push/PR.
 
-Local run (Windows, Python 3.12): **33 passed, 1 skipped (symlink test), 87.27% coverage**; Linux CI runs the symlink test too (**34 tests**).
+Local run (Windows, Python 3.12): **42 passed, 1 skipped (symlink test), 87.49% coverage**; Linux CI runs the symlink test too (**43 tests**).
 
 ## Project layout
 

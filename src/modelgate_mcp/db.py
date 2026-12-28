@@ -186,6 +186,20 @@ class Database:
             connection.close()
 
     @contextmanager
+    def snapshot(self) -> Iterator[sqlite3.Connection]:
+        """One consistent read snapshot across multiple SELECT statements (WAL)."""
+        connection = self.connect()
+        try:
+            connection.execute("BEGIN")
+            yield connection
+        finally:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            connection.close()
+
+    @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         connection = self.connect()
         try:

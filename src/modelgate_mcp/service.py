@@ -68,6 +68,12 @@ def _like_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _md(value: Any) -> str:
+    """Escape untrusted metadata before inserting it into a Markdown card."""
+    text = str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    return text.replace("|", "\\|").replace("`", "\\`").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _load(text: str | None, default: Any = None) -> Any:
     if text is None or text == "":
         return default
@@ -134,7 +140,11 @@ def _metrics(value: Any) -> dict[str, int | float]:
             raise InvalidInputError("metric names must be non-empty strings up to 100 characters")
         if isinstance(number, bool) or not isinstance(number, (int, float)):
             raise InvalidInputError(f"metric {key!r} must be a finite number")
-        if not math.isfinite(float(number)):
+        try:
+            numeric = float(number)
+        except (OverflowError, ValueError) as exc:
+            raise InvalidInputError(f"metric {key!r} must be a finite number") from exc
+        if not math.isfinite(numeric):
             raise InvalidInputError(f"metric {key!r} must be a finite number")
         result[key] = number
     return result
@@ -143,8 +153,8 @@ def _metrics(value: Any) -> dict[str, int | float]:
 def _optional_int(value: Any, name: str) -> int | None:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise InvalidInputError(f"{name} must be a non-negative integer")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 2**63 - 1:
+        raise InvalidInputError(f"{name} must be a non-negative 64-bit integer")
     return value
 
 
@@ -246,6 +256,15 @@ class ModelGateService:
                 "last_used_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
                 (token_id, display, role, hash_token(raw), raw[:10], now),
             )
+            self._audit(
+                conn,
+                Principal(token_id="cli", name="cli", role="admin"),
+                "token.create",
+                "api_token",
+                token_id,
+                {"name": display, "role": role, "token_prefix": raw[:10]},
+                now,
+            )
         return {
             "id": token_id,
             "name": display,
@@ -256,7 +275,7 @@ class ModelGateService:
         }
 
     def list_tokens(self) -> list[dict[str, Any]]:
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             rows = conn.execute("SELECT * FROM api_tokens ORDER BY created_at ASC").fetchall()
             return [
                 {
@@ -283,22 +302,43 @@ class ModelGateService:
                 "UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
                 (now, token_id),
             )
+            self._audit(
+                conn,
+                Principal(token_id="cli", name="cli", role="admin"),
+                "token.revoke",
+                "api_token",
+                token_id,
+                {},
+                now,
+            )
         return {"id": token_id, "revoked": True}
 
     def authenticate(self, raw_token: str | None) -> Principal | None:
         if not isinstance(raw_token, str) or not raw_token.startswith("mg_"):
             return None
         digest = hash_token(raw_token)
-        now = self._now()
-        with self.db.transaction() as conn:
+        with self.db.read() as conn:
             row = conn.execute(
-                "SELECT * FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL",
+                "SELECT id, name, role, last_used_at FROM api_tokens "
+                "WHERE token_hash = ? AND revoked_at IS NULL",
                 (digest,),
             ).fetchone()
-            if row is None:
-                return None
-            conn.execute("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", (now, row["id"]))
-            return Principal(token_id=row["id"], name=row["name"], role=row["role"])
+        if row is None:
+            return None
+        now = self._now()
+        last_used = row["last_used_at"]
+        # Only valid requests touch the writer lock, at most once per minute; best effort.
+        if last_used is None or now - float(last_used) >= 60.0:
+            try:
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        "UPDATE api_tokens SET last_used_at = ? "
+                        "WHERE id = ? AND revoked_at IS NULL",
+                        (now, row["id"]),
+                    )
+            except sqlite3.Error:
+                pass
+        return Principal(token_id=row["id"], name=row["name"], role=row["role"])
 
     # ---------------------------------------------------------------- datasets
     def register_dataset(
@@ -411,13 +451,19 @@ class ModelGateService:
         if not isinstance(ref, str) or not ref.strip():
             raise InvalidInputError("dataset reference must be a non-empty string")
         ref = ref.strip()
-        if ref.startswith("ds_"):
-            row = conn.execute("SELECT * FROM datasets WHERE id = ?", (ref,)).fetchone()
-        elif "@" in ref:
+        if "@" in ref:
             name, version = ref.rsplit("@", 1)
             row = conn.execute(
                 "SELECT * FROM datasets WHERE name = ? AND version = ?", (name, version)
             ).fetchone()
+        elif ref.startswith("ds_"):
+            row = conn.execute("SELECT * FROM datasets WHERE id = ?", (ref,)).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT * FROM datasets WHERE name = ? "
+                    "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                    (ref,),
+                ).fetchone()
         else:
             row = conn.execute(
                 "SELECT * FROM datasets WHERE name = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -429,7 +475,7 @@ class ModelGateService:
 
     def get_dataset(self, principal: Principal | None, ref: str) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             return self._dataset_public(self._lookup_dataset(conn, ref))
 
     def list_datasets(
@@ -452,7 +498,7 @@ class ModelGateService:
                     "OR tags_json LIKE ? ESCAPE '\\'"
                 )
                 params.extend([like, like, like])
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             total = conn.execute(f"SELECT COUNT(*) AS n FROM datasets{where}", params).fetchone()[
                 "n"
             ]
@@ -590,7 +636,7 @@ class ModelGateService:
 
     def get_run(self, principal: Principal | None, run_id: str) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             return self._run_public(self._lookup_run(conn, run_id))
 
     def list_runs(
@@ -608,7 +654,7 @@ class ModelGateService:
             experiment = _string(experiment, "experiment", max_len=100)
             where = " WHERE experiment = ?"
             params.append(experiment)
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             total = conn.execute(f"SELECT COUNT(*) AS n FROM runs{where}", params).fetchone()["n"]
             rows = conn.execute(
                 f"{_RUN_SELECT}{where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
@@ -623,7 +669,7 @@ class ModelGateService:
 
     def compare_runs(self, principal: Principal | None, run_a: str, run_b: str) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             a = self._run_public(self._lookup_run(conn, run_a))
             b = self._run_public(self._lookup_run(conn, run_b))
             hashes_a = {
@@ -754,6 +800,7 @@ class ModelGateService:
         actor = require_principal(principal, "operator")
         if not isinstance(candidate_manifest, dict):
             raise InvalidInputError("candidate_manifest must be a JSON object")
+        candidate_manifest = _json_object(candidate_manifest, "candidate_manifest")
         now = self._now()
         audit_id = "rep_" + secrets.token_hex(8)
         with self.db.transaction() as conn:
@@ -822,7 +869,7 @@ class ModelGateService:
         self, principal: Principal | None, run_id: str
     ) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             run = self._lookup_run(conn, run_id)
             row = conn.execute(
                 "SELECT * FROM repro_audits WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -960,7 +1007,7 @@ class ModelGateService:
 
     def list_models(self, principal: Principal | None) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             models = conn.execute("SELECT * FROM models ORDER BY name ASC").fetchall()
             items = []
             for model in models:
@@ -986,7 +1033,7 @@ class ModelGateService:
         self, principal: Principal | None, name: str, version: int | None = None
     ) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             model = self._lookup_model(conn, name)
             versions = conn.execute(
                 f"{_MV_SELECT} WHERE mv.model_id = ? ORDER BY mv.version ASC", (model["id"],)
@@ -1120,7 +1167,7 @@ class ModelGateService:
         elif version is not None:
             raise InvalidInputError("version requires model")
         where = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             total = conn.execute(
                 f"SELECT COUNT(*) AS n FROM evaluations e JOIN model_versions mv ON "
                 f"mv.id = e.model_version_id JOIN models m ON m.id = mv.model_id{where}",
@@ -1160,19 +1207,27 @@ class ModelGateService:
                 raise InvalidInputError("required_metrics must be a list of metric names")
             if any(not isinstance(item, str) or not item.strip() for item in required):
                 raise InvalidInputError("required_metrics must contain non-empty strings")
+            if len(set(required)) > 100:
+                raise InvalidInputError("required_metrics may contain at most 100 entries")
             normalized["required_metrics"] = list(dict.fromkeys(item.strip() for item in required))
         for key in ("min_metrics", "max_metrics"):
             if key in rules:
                 values = rules[key]
-                if not isinstance(values, dict):
-                    raise InvalidInputError(f"{key} must be an object of metric name to number")
+                if not isinstance(values, dict) or len(values) > 100:
+                    raise InvalidInputError(
+                        f"{key} must be an object of at most 100 metric thresholds"
+                    )
                 cleaned: dict[str, float] = {}
                 for metric, threshold in values.items():
-                    if not isinstance(metric, str) or not metric.strip():
+                    if not isinstance(metric, str) or not metric.strip() or len(metric) > 100:
                         raise InvalidInputError(f"{key} metric names must be non-empty strings")
                     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
                         raise InvalidInputError(f"{key} thresholds must be finite numbers")
-                    if not math.isfinite(float(threshold)):
+                    try:
+                        numeric = float(threshold)
+                    except (OverflowError, ValueError) as exc:
+                        raise InvalidInputError(f"{key} thresholds must be finite numbers") from exc
+                    if not math.isfinite(numeric):
                         raise InvalidInputError(f"{key} thresholds must be finite numbers")
                     cleaned[metric] = threshold
                 normalized[key] = cleaned
@@ -1181,7 +1236,8 @@ class ModelGateService:
                 if not isinstance(rules[key], bool):
                     raise InvalidInputError(f"{key} must be a boolean")
                 normalized[key] = rules[key]
-        canonical_json(normalized)
+        if len(canonical_json(normalized)) > _MAX_JSON_BYTES:
+            raise InvalidInputError(f"policy rules exceed {_MAX_JSON_BYTES} bytes")
         return normalized
 
     def upsert_policy(
@@ -1211,7 +1267,7 @@ class ModelGateService:
 
     def get_policy(self, principal: Principal | None, name: str) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             row = conn.execute("SELECT * FROM policies WHERE name = ?", (name,)).fetchone()
             if row is None:
                 raise NotFoundError(f"policy {name!r} not found")
@@ -1219,7 +1275,7 @@ class ModelGateService:
 
     def list_policies(self, principal: Principal | None) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             rows = conn.execute("SELECT * FROM policies ORDER BY name ASC").fetchall()
         return {"items": [self._policy_public(row) for row in rows], "total": len(rows)}
 
@@ -1331,7 +1387,7 @@ class ModelGateService:
         policy_name: str = "default",
     ) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             policy_row = self._get_policy_row(conn, policy_name)
             mv = self._lookup_mv(conn, model, version)
             return self._gate(conn, mv, policy_row)
@@ -1356,11 +1412,17 @@ class ModelGateService:
         self,
         principal: Principal | None,
         model: str,
-        version: int | None = None,
+        version: int,
         policy_name: str = "default",
         approval_note: str = "",
     ) -> dict[str, Any]:
         actor = require_principal(principal, "approver")
+        if version is None:
+            raise InvalidInputError(
+                "version is required for promotion; pass an explicit reviewed model version"
+            )
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise InvalidInputError("version must be a positive integer")
         approval_note = _string(approval_note, "approval_note", max_len=1000)
         now = self._now()
         with self.db.transaction() as conn:
@@ -1493,7 +1555,7 @@ class ModelGateService:
         elif version is not None:
             raise InvalidInputError("version requires model")
         where = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             total = conn.execute(
                 f"SELECT COUNT(*) AS n FROM promotion_events p JOIN model_versions mv ON "
                 f"mv.id = p.model_version_id JOIN models m ON m.id = mv.model_id{where}",
@@ -1515,11 +1577,11 @@ class ModelGateService:
         self, principal: Principal | None, model: str, version: int | None = None
     ) -> dict[str, Any]:
         require_principal(principal, "viewer")
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             model_row = self._lookup_model(conn, model)
             mv = self._lookup_mv(conn, model, version)
             run_row = None
-            dataset_rows: list[sqlite3.Row] = []
+            run_dataset_rows: list[sqlite3.Row] = []
             if mv["run_id"]:
                 run_row = conn.execute(
                     "SELECT * FROM runs WHERE id = ?", (mv["run_id"],)
@@ -1530,7 +1592,7 @@ class ModelGateService:
                             "SELECT * FROM datasets WHERE id = ?", (ds_id,)
                         ).fetchone()
                         if row is not None:
-                            dataset_rows.append(row)
+                            run_dataset_rows.append(row)
             evals = conn.execute(
                 f"{_EVAL_SELECT} WHERE e.model_version_id = ? ORDER BY e.created_at ASC",
                 (mv["id"],),
@@ -1539,6 +1601,18 @@ class ModelGateService:
                 f"{_PROMO_SELECT} WHERE p.model_version_id = ? ORDER BY p.created_at ASC",
                 (mv["id"],),
             ).fetchall()
+            eval_dataset_rows: list[sqlite3.Row] = []
+            seen_eval_datasets: set[str] = set()
+            for ev in evals:
+                ds_id = ev["dataset_id"]
+                if ds_id and ds_id not in seen_eval_datasets:
+                    row = conn.execute("SELECT * FROM datasets WHERE id = ?", (ds_id,)).fetchone()
+                    if row is not None:
+                        eval_dataset_rows.append(row)
+                        seen_eval_datasets.add(ds_id)
+        datasets_by_id: dict[str, sqlite3.Row] = {}
+        for ds in [*run_dataset_rows, *eval_dataset_rows]:
+            datasets_by_id.setdefault(ds["id"], ds)
         nodes: list[dict[str, Any]] = [
             {
                 "id": f"model:{model_row['name']}",
@@ -1560,6 +1634,15 @@ class ModelGateService:
                 "type": "has_version",
             }
         ]
+        for ds in datasets_by_id.values():
+            nodes.append(
+                {
+                    "id": f"dataset:{ds['id']}",
+                    "type": "dataset",
+                    "label": f"{ds['name']}@{ds['version']}",
+                    "meta": {"sha256": ds["sha256"], "row_count": ds["row_count"]},
+                }
+            )
         if run_row is not None:
             nodes.append(
                 {
@@ -1579,15 +1662,7 @@ class ModelGateService:
                     "type": "trained_on",
                 }
             )
-            for ds in dataset_rows:
-                nodes.append(
-                    {
-                        "id": f"dataset:{ds['id']}",
-                        "type": "dataset",
-                        "label": f"{ds['name']}@{ds['version']}",
-                        "meta": {"sha256": ds["sha256"], "row_count": ds["row_count"]},
-                    }
-                )
+            for ds in run_dataset_rows:
                 edges.append(
                     {
                         "from": f"dataset:{ds['id']}",
@@ -1611,7 +1686,7 @@ class ModelGateService:
                     "type": "evaluated_by",
                 }
             )
-            if ev["dataset_id"]:
+            if ev["dataset_id"] and ev["dataset_id"] in datasets_by_id:
                 edges.append(
                     {
                         "from": f"dataset:{ev['dataset_id']}",
@@ -1646,79 +1721,128 @@ class ModelGateService:
         self, principal: Principal | None, model: str, version: int | None = None
     ) -> str:
         require_principal(principal, "viewer")
-        info = self.get_model(principal, model, version)
-        mv = info["current_version"]
+        with self.db.snapshot() as conn:
+            model_row = self._lookup_model(conn, model)
+            mv = self._lookup_mv(conn, model, version)
+            run_row = None
+            dataset_rows: list[sqlite3.Row] = []
+            if mv["run_id"]:
+                run_row = conn.execute(
+                    "SELECT * FROM runs WHERE id = ?", (mv["run_id"],)
+                ).fetchone()
+                if run_row is not None:
+                    for ds_id in _load(run_row["dataset_ids_json"], []):
+                        row = conn.execute(
+                            "SELECT * FROM datasets WHERE id = ?", (ds_id,)
+                        ).fetchone()
+                        if row is not None:
+                            dataset_rows.append(row)
+            evals = conn.execute(
+                f"{_EVAL_SELECT} WHERE e.model_version_id = ? "
+                "ORDER BY e.created_at ASC, e.rowid ASC",
+                (mv["id"],),
+            ).fetchall()
+            promos = conn.execute(
+                f"{_PROMO_SELECT} WHERE p.model_version_id = ? "
+                "ORDER BY p.created_at ASC, p.rowid ASC",
+                (mv["id"],),
+            ).fetchall()
+            run_data = None
+            if run_row is not None:
+                run_data = {
+                    "id": run_row["id"],
+                    "experiment": run_row["experiment"],
+                    "name": run_row["name"],
+                    "code_version": run_row["code_version"],
+                    "env_hash": run_row["env_hash"],
+                    "manifest_sha256": run_row["manifest_sha256"],
+                    "params": _load(run_row["params_json"], {}),
+                    "metrics": _load(run_row["metrics_json"], {}),
+                }
+            eval_rows = [(ev, _load(ev["metrics_json"], {})) for ev in evals]
+            promo_rows = [self._promo_public(p) for p in promos]
+            dataset_data = [
+                {
+                    "id": ds["id"],
+                    "name": ds["name"],
+                    "version": ds["version"],
+                    "sha256": ds["sha256"],
+                    "row_count": ds["row_count"],
+                }
+                for ds in dataset_rows
+            ]
         lines = [
-            f"# Model Card — {info['name']} v{mv['version']}",
+            f"# Model Card — {mv['model_name']} v{mv['version']}",
             "",
             f"- **Stage:** {mv['stage']}",
-            f"- **Task:** {info['task']}",
-            f"- **Description:** {info['description'] or '—'}",
-            f"- **Framework:** {mv['framework'] or '—'}",
-            f"- **Created:** {mv['created_at']} by {mv['created_by']}",
-            f"- **Artifact:** {mv['artifact_uri'] or '—'}",
+            f"- **Task:** {_md(model_row['task'])}",
+            f"- **Description:** {_md(model_row['description']) if model_row['description'] else '—'}",
+            f"- **Framework:** {_md(mv['framework']) if mv['framework'] else '—'}",
+            f"- **Created:** {iso_utc(mv['created_at'])} by {_md(mv['created_by'])}",
+            f"- **Artifact:** {_md(mv['artifact_uri']) if mv['artifact_uri'] else '—'}",
             f"- **Artifact SHA-256:** {mv['artifact_sha256'] or '—'}",
             "",
             "## Training data",
             "",
         ]
-        run = None
-        if mv["run_id"]:
-            run = self.get_run(principal, mv["run_id"])
+        if dataset_data:
             lines.append("| Dataset | Version | SHA-256 | Rows |")
             lines.append("|---|---|---|---|")
-            for ds_id in run["dataset_ids"]:
-                ds = self.get_dataset(principal, ds_id)
+            for ds in dataset_data:
                 lines.append(
-                    f"| {ds['name']} | {ds['version']} | `{ds['sha256']}` | {ds['row_count']} |"
+                    f"| {_md(ds['name'])} | {_md(ds['version'])} | `{ds['sha256']}` | "
+                    f"{ds['row_count']} |"
                 )
         else:
             lines.append("_No source run recorded._")
         lines += ["", "## Experiment", ""]
-        if run is not None:
+        if run_data is not None:
             lines += [
-                f"- **Run:** {run['id']} ({run['experiment']} / {run['name']})",
-                f"- **Code version:** {run['code_version'] or '—'}",
-                f"- **Environment hash:** {run['env_hash'] or '—'}",
-                f"- **Manifest SHA-256:** `{run['manifest_sha256']}`",
+                f"- **Run:** {run_data['id']} "
+                f"({_md(run_data['experiment'])} / {_md(run_data['name'])})",
+                f"- **Code version:** {_md(run_data['code_version']) or '—'}",
+                f"- **Environment hash:** {_md(run_data['env_hash']) or '—'}",
+                f"- **Manifest SHA-256:** `{run_data['manifest_sha256']}`",
                 "",
                 "### Parameters",
                 "",
-                "```json",
-                json.dumps(run["params"], indent=2, sort_keys=True),
-                "```",
-                "",
-                "### Run metrics",
-                "",
-                "```json",
-                json.dumps(run["metrics"], indent=2, sort_keys=True),
-                "```",
+            ]
+            lines += [
+                "    " + line
+                for line in json.dumps(run_data["params"], indent=2, sort_keys=True).splitlines()
+            ]
+            lines += ["", "### Run metrics", ""]
+            lines += [
+                "    " + line
+                for line in json.dumps(run_data["metrics"], indent=2, sort_keys=True).splitlines()
             ]
         else:
             lines.append("_No source run recorded._")
-        evals = self.list_evaluations(principal, info["name"], mv["version"], limit=100)["items"]
         lines += ["", "## Evaluations", ""]
-        if evals:
+        if eval_rows:
             lines.append("| Evaluation | Evaluator | Dataset | Metrics | Report SHA-256 |")
             lines.append("|---|---|---|---|---|")
-            for ev in evals:
-                metrics = ", ".join(f"{k}={v}" for k, v in sorted(ev["metrics"].items()))
+            for ev, metrics in eval_rows:
+                metric_text = ", ".join(
+                    f"{_md(key)}={_md(value)}" for key, value in sorted(metrics.items())
+                )
                 lines.append(
-                    f"| {ev['id']} | {ev['evaluator'] or '—'} | {ev['dataset_id'] or '—'} | "
-                    f"{metrics} | {ev['report_sha256'] or '—'} |"
+                    f"| {ev['id']} | {_md(ev['evaluator']) or '—'} | "
+                    f"{_md(ev['dataset_id']) or '—'} | {_md(metric_text)} | "
+                    f"{ev['report_sha256'] or '—'} |"
                 )
         else:
             lines.append("_No evaluations recorded._")
-        promos = self.list_promotions(principal, info["name"], mv["version"], limit=100)["items"]
         lines += ["", "## Promotion history", ""]
-        if promos:
+        if promo_rows:
             lines.append("| When | From | To | Policy | Decision | Approved by | Note |")
             lines.append("|---|---|---|---|---|---|---|")
-            for promo in reversed(promos):
+            for promo in reversed(promo_rows):
                 lines.append(
-                    f"| {promo['created_at']} | {promo['from_stage']} | {promo['to_stage']} | "
-                    f"{promo['policy']} | {promo['decision']} | {promo['approved_by']} | "
-                    f"{promo['approval_note']} |"
+                    f"| {promo['created_at']} | {_md(promo['from_stage'])} | "
+                    f"{_md(promo['to_stage'])} | {_md(promo['policy'])} | "
+                    f"{_md(promo['decision'])} | {_md(promo['approved_by'])} | "
+                    f"{_md(promo['approval_note'])} |"
                 )
         else:
             lines.append("_No promotion events recorded._")
@@ -1735,7 +1859,6 @@ class ModelGateService:
         ]
         return "\n".join(lines)
 
-    # --------------------------------------------------- search/audit/overview
     def search(
         self,
         principal: Principal | None,
@@ -1750,7 +1873,7 @@ class ModelGateService:
         limit, _ = self._page(limit, 0)
         like = f"%{_like_escape(query)}%"
         items: list[dict[str, Any]] = []
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             if kind in (None, "dataset"):
                 rows = conn.execute(
                     "SELECT * FROM datasets WHERE name LIKE ? ESCAPE '\\' OR description LIKE ? "
@@ -1816,7 +1939,7 @@ class ModelGateService:
             action = _string(action, "action", max_len=100)
             where = " WHERE action = ?"
             params.append(action)
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             total = conn.execute(
                 f"SELECT COUNT(*) AS n FROM audit_events{where}", params
             ).fetchone()["n"]
@@ -1846,7 +1969,7 @@ class ModelGateService:
     def get_overview(self, principal: Principal | None) -> dict[str, Any]:
         require_principal(principal, "viewer")
         counts: dict[str, int] = {}
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             for table, key in (
                 ("datasets", "datasets"),
                 ("runs", "runs"),
@@ -1904,7 +2027,7 @@ class ModelGateService:
             "audit_events",
         ]
         exported: dict[str, Any] = {"schema_version": 1, "exported_at": iso_utc(self._now())}
-        with self.db.read() as conn:
+        with self.db.snapshot() as conn:
             for table in tables:
                 rows = conn.execute(f"SELECT * FROM {table} ORDER BY rowid ASC").fetchall()
                 exported[table] = [dict(row) for row in rows]

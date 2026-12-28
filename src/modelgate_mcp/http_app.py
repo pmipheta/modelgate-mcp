@@ -21,18 +21,14 @@ from modelgate_mcp.dashboard import DASHBOARD_HTML
 from modelgate_mcp.db import Database
 from modelgate_mcp.errors import ModelGateError
 from modelgate_mcp.mcp_server import build_mcp_server
-from modelgate_mcp.metrics import MetricsRegistry
+from modelgate_mcp.metrics import MetricsRegistry, normalize_path
 from modelgate_mcp.service import ModelGateService
 
 PUBLIC_PATHS = frozenset({"/", "/healthz", "/readyz", "/version", "/ui", "/ui/", "/favicon.ico"})
 
 
 def _group_path(path: str) -> str:
-    if path.startswith("/api/"):
-        return "/api/*"
-    if path == "/mcp" or path.startswith("/mcp/"):
-        return "/mcp"
-    return path
+    return normalize_path(path)
 
 
 class BearerAuthMiddleware:

@@ -99,7 +99,7 @@ A policy supports:
 - `require_reproducibility`: the latest reproducibility audit for the source run must exist and have `passed=true`.
 - `require_artifact_sha256`: the model version must have an artifact SHA-256.
 
-`promotion_check` evaluates all applicable checks (read-only). `promote_model` requires `approver` or `admin`. If any check fails, a `promotion_events` row with `decision='rejected'` and `promotion.rejected` audit event are committed, the stage is unchanged, and a `GateFailedError` (MCP tool error) carries the full check details. On success, any other production version of the same model is archived (with an `auto-archive` event), the target moves to production, and an approved event + audit event are recorded atomically.
+`promotion_check` evaluates all applicable checks (read-only). `promote_model` requires `approver` or `admin` **and an explicit version** — there is no implicit promotion of the latest version, so a version registered after review cannot be promoted accidentally. If any check fails, a `promotion_events` row with `decision='rejected'` and `promotion.rejected` audit event are committed, the stage is unchanged, and a `GateFailedError` (MCP tool error) carries the full check details. On success, any other production version of the same model is archived (with an `auto-archive` event), the target moves to production, and an approved event + audit event are recorded atomically.
 
 ### Lineage and model cards
 
