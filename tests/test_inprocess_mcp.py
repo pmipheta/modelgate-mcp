@@ -213,7 +213,7 @@ async def test_inprocess_http_routes_auth_dashboard_and_metrics(settings, servic
     metrics = MetricsRegistry()
     viewer_token = service.create_token("viewer-user", "viewer")["token"]
     with inprocess_http(settings, service, metrics) as base:
-        for path, expected in (("/healthz", "ok"), ("/readyz", "ready"), ("/version", "0.1.0")):
+        for path, expected in (("/healthz", "ok"), ("/readyz", "ready"), ("/version", "0.1.1")):
             status, _, body = raw("GET", base + path)
             assert status == 200 and expected in body
         status, _, body = raw("GET", base + "/ui/")

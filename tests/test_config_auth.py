@@ -8,7 +8,7 @@ from modelgate_mcp.errors import AuthError, InvalidInputError, NotFoundError
 
 
 def test_version():
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.1.1"
 
 
 def test_settings_defaults_and_env(tmp_path):

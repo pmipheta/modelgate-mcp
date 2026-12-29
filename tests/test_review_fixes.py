@@ -166,7 +166,7 @@ def test_metrics_labels_are_bounded_and_escaped():
     metrics.inc_tool("whoami", "admin", True)
     text = metrics.render()
     assert 'path="/other"' in text and "evil" not in text
-    assert 'version="0.1.0"' in text
+    assert 'version="0.1.1"' in text
     assert 'outcome="ok"' in text
 
 

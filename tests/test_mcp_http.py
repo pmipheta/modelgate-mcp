@@ -111,7 +111,7 @@ async def test_http_health_auth_dashboard_api_and_mcp(settings, service, admin_t
         status, _, body = request("GET", f"{base}/healthz")
         assert status == 200 and json.loads(body)["status"] == "ok"
         status, _, body = request("GET", f"{base}/version")
-        assert status == 200 and json.loads(body)["version"] == "0.1.0"
+        assert status == 200 and json.loads(body)["version"] == "0.1.1"
         status, _, body = request("GET", f"{base}/ui/")
         assert status == 200 and "ModelGate MCP" in body and "token-input" in body
         status, _, _ = request("GET", f"{base}/api/overview")

@@ -14,5 +14,5 @@ tests/test_mcp_http.py::test_demo_workflow_script_registers_two_models PASSED [ 
 tests/test_mcp_stdio.py::test_stdio_end_to_end_workflow PASSED           [ 80%]
 tests/test_mcp_stdio.py::test_stdio_viewer_is_denied_writes PASSED       [100%]
 
-====================== 5 passed, 39 deselected in 13.75s ======================
+====================== 5 passed, 39 deselected in 19.33s ======================
 

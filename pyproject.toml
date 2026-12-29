@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "modelgate-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "MCP-native governance and provenance control plane for AI/ML workflows: datasets, experiments, lineage, promotion gates, reproducibility audits and model cards."
 requires-python = ">=3.11"
 license = "MIT"

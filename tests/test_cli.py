@@ -24,7 +24,7 @@ def env_for(tmp_path: Path, **extra: str) -> dict[str, str]:
 
 def test_version_and_demo(tmp_path):
     result = runner.invoke(app, ["version"], env=env_for(tmp_path))
-    assert result.exit_code == 0 and "modelgate 0.1.0" in result.output
+    assert result.exit_code == 0 and "modelgate 0.1.1" in result.output
     demo = runner.invoke(app, ["demo"], env=env_for(tmp_path))
     assert demo.exit_code == 0 and "mcpServers" in demo.output and "modelgate" in demo.output
     bad_serve = runner.invoke(app, ["serve", "--transport", "ftp"], env=env_for(tmp_path))
