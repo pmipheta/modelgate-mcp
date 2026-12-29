@@ -6,12 +6,13 @@ configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.16.0, asyncio-1.5.0, cov-7.1.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
-collecting ... collected 43 items / 39 deselected / 4 selected
+collecting ... collected 44 items / 39 deselected / 5 selected
 
-tests/test_mcp_http.py::test_http_health_auth_dashboard_api_and_mcp PASSED [ 25%]
-tests/test_mcp_http.py::test_http_rejects_invalid_bearer_for_mcp PASSED  [ 50%]
-tests/test_mcp_stdio.py::test_stdio_end_to_end_workflow PASSED           [ 75%]
+tests/test_mcp_http.py::test_http_health_auth_dashboard_api_and_mcp PASSED [ 20%]
+tests/test_mcp_http.py::test_http_rejects_invalid_bearer_for_mcp PASSED  [ 40%]
+tests/test_mcp_http.py::test_demo_workflow_script_registers_two_models PASSED [ 60%]
+tests/test_mcp_stdio.py::test_stdio_end_to_end_workflow PASSED           [ 80%]
 tests/test_mcp_stdio.py::test_stdio_viewer_is_denied_writes PASSED       [100%]
 
-====================== 4 passed, 39 deselected in 9.51s =======================
+====================== 5 passed, 39 deselected in 13.75s ======================
 

@@ -18,7 +18,7 @@ It complements model-training, LLM-serving and analytics projects (for example a
 - **Human-in-the-loop gates.** `promote_model` needs an `approver` bearer token and a passing policy (metric thresholds, required evaluations, reproducibility audit, artifact hash). Rejected attempts are recorded, not lost.
 - **Security by design.** Bearer tokens stored only as SHA-256 hashes with `viewer / operator / approver / admin` roles, 401 before MCP processing, artifact-root allowlisting, bounded pages/JSON sizes, audited token lifecycle and an append-only audit trail.
 - **Production hygiene.** SQLite WAL with serialized `BEGIN IMMEDIATE` transactions and schema versioning, snapshot-consistent reads/exports, canonical JSON manifests, streaming file hashing, Prometheus metrics with bounded labels, `/healthz`/`/readyz`, Docker image, non-root container and GitHub Actions CI.
-- **Tested like a real service.** Unit + real subprocess stdio + real Streamable HTTP integration + in-process MCP/HTTP tests + a manual real-browser dashboard check; **43 tests**, **87%+ branch coverage**, ruff clean.
+- **Tested like a real service.** Unit + real subprocess stdio + real Streamable HTTP integration + in-process MCP/HTTP tests + a manual real-browser dashboard check; **44 tests**, **87%+ branch coverage**, ruff clean.
 
 ## Quickstart
 
@@ -48,27 +48,46 @@ modelgate serve --transport http --port 8787
 # MCP endpoint: http://127.0.0.1:8787/mcp
 ```
 
-Run the full demo workflow through a real MCP client:
+Run the full **two-model** demo workflow through a real MCP client (`fraud-detector v1` and `house-price-prediction v1`):
 
 ```bash
 # PowerShell: $env:MODELGATE_TOKEN="<admin or approver token>"
 MODELGATE_TOKEN="<admin or approver token>" python examples/demo_workflow.py
 ```
 
-Expected summary:
+Expected summary (abridged):
 
 ```json
 {
-  "dataset": "ds_...",
-  "run": "run_...",
-  "model": "fraud-detector v1",
-  "reproducibility_passed": true,
-  "gate_passed": true,
-  "promotion": "approved -> production",
-  "lineage_nodes": 6,
-  "card_head": "# Model Card — fraud-detector v1"
+  "models": [
+    {
+      "dataset": "ds_...",
+      "run": "run_...",
+      "model": "fraud-detector v1",
+      "policy": "prod-gate",
+      "reproducibility_passed": true,
+      "gate_passed": true,
+      "promotion": "approved -> production",
+      "lineage_nodes": 6,
+      "card_head": "# Model Card — fraud-detector v1"
+    },
+    {
+      "dataset": "ds_...",
+      "run": "run_...",
+      "model": "house-price-prediction v1",
+      "policy": "house-prod-gate",
+      "reproducibility_passed": true,
+      "gate_passed": true,
+      "promotion": "approved -> production",
+      "lineage_nodes": 6,
+      "card_head": "# Model Card — house-price-prediction v1"
+    }
+  ],
+  "model_count": 2
 }
 ```
+
+The fraud model uses illustrative synthetic metadata. The house-price model records the published snapshot values of [house-price-prediction](https://github.com/pmipheta/house-price-prediction) at commit `4478db0` (Ames Housing, 1,460 rows, Gradient Boosting holdout RMSE $25,282 / MAE $15,194 / R² 0.900) with a `house-prod-gate` policy (`rmse ≤ 30,000`, `mae ≤ 20,000`, `r2 ≥ 0.85`). ModelGate records the supplied metrics, dataset hash and artifact hash; it does not retrain the model or independently re-score the holdout set.
 
 ### Run over stdio (Claude Desktop, Cursor, Codex, custom agents)
 
@@ -233,7 +252,7 @@ pytest -q --cov=modelgate_mcp --cov-report=term-missing --cov-fail-under=80
 - **In-process SDK/uvicorn tests** cover every MCP tool/resource/prompt and every HTTP route; a manual Edge-browser check verifies the dashboard (token login, models, runs, audit, model-card modal, 0 overflow). Evidence is in `docs/evidence/dashboard-browser-check.txt`; it is not part of the automated CI suite.
 - **CI** runs lint, all tests with coverage gate and a Docker image build on every push/PR.
 
-Local run (Windows, Python 3.12): **42 passed, 1 skipped (symlink test), 87.49% coverage**; Linux CI runs the symlink test too (**43 tests**).
+Local run (Windows, Python 3.12): **43 passed, 1 skipped (symlink test), 87.49% coverage**; Linux CI runs the symlink test too (**44 tests**).
 
 ## Project layout
 

@@ -122,4 +122,4 @@ A policy supports:
 - Gate policies are JSON threshold/evidence checks; no statistical significance testing, no automatic drift detection.
 - Server-side fingerprinting only within allowed roots; remote clients must send hashes/metadata themselves.
 - Dashboard is read-only; token management and export stay in CLI.
-- No real LLM/model training is performed; the demo workflow uses illustrative metadata and metrics and must not be presented as a measured model result.
+- No real LLM/model training is performed. The `fraud-detector` demo uses illustrative synthetic metadata/metrics; the `house-price-prediction` demo records the published snapshot values and artifact/dataset hashes from the separate house-price-prediction repo at commit `4478db0`. ModelGate records those supplied metrics; it does not retrain the model or independently re-score the holdout set.

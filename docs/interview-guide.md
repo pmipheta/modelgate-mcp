@@ -59,7 +59,7 @@ Fraud Lens measures and serves fraud predictions; ModelGate can register its dat
 - Single-node SQLite ledger; no HA, no multi-tenant isolation, no OAuth/SSO, no token expiry, no rate limiting yet.
 - Server-side file fingerprinting only within allowed roots; dataset bytes are not stored.
 - Gates are deterministic metadata/threshold checks, not statistical or fairness proofs.
-- The demo workflow uses illustrative synthetic metrics/metadata; it is not a measured model result.
+- The demo workflow now registers two models. `fraud-detector` uses illustrative synthetic metrics/metadata (not a measured result); `house-price-prediction v1` records the published snapshot metrics and hashes from the separate house-price-prediction repo because ModelGate does not retrain or rescore models.
 - Dashboard is read-only; mutations and policy changes go through MCP tools/CLI.
 
 ## Resume bullets (for the AI/ML resume)

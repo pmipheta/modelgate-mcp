@@ -1,12 +1,29 @@
-﻿whoami: {'name': 'owner', 'role': 'admin', 'token_id': 'tok_15046e93e958'}
+﻿whoami: {'name': 'owner', 'role': 'admin', 'token_id': 'tok_c4a9c2f7622c'}
 {
-  "dataset": "ds_33505a6ac5bde9b2",
-  "run": "run_c11e8afb12de651f",
-  "model": "fraud-detector v1",
-  "reproducibility_passed": true,
-  "gate_passed": true,
-  "promotion": "approved -> production",
-  "lineage_nodes": 6,
-  "card_head": "# Model Card \u2014 fraud-detector v1"
+  "models": [
+    {
+      "dataset": "ds_e11717a9a20cd751",
+      "run": "run_39bfcc0c65fb1950",
+      "model": "fraud-detector v1",
+      "policy": "prod-gate",
+      "reproducibility_passed": true,
+      "gate_passed": true,
+      "promotion": "approved -> production",
+      "lineage_nodes": 6,
+      "card_head": "# Model Card \u2014 fraud-detector v1"
+    },
+    {
+      "dataset": "ds_87f3dd3ca7600198",
+      "run": "run_62515f0001b4f330",
+      "model": "house-price-prediction v1",
+      "policy": "house-prod-gate",
+      "reproducibility_passed": true,
+      "gate_passed": true,
+      "promotion": "approved -> production",
+      "lineage_nodes": 6,
+      "card_head": "# Model Card \u2014 house-price-prediction v1"
+    }
+  ],
+  "model_count": 2
 }
 

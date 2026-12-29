@@ -1,4 +1,4 @@
-﻿.s.........................................                              [100%]
+﻿.s..........................................                             [100%]
 =============================== tests coverage ================================
 ______________ coverage: platform win32, python 3.12.14-final-0 _______________
 
@@ -21,5 +21,5 @@ TOTAL                              1738    154    500    112    87%
 Required test coverage of 80% reached. Total coverage: 87.49%
 =========================== short test summary info ===========================
 SKIPPED [1] tests\test_artifacts.py:40: symlinks unavailable
-42 passed, 1 skipped in 18.06s
+43 passed, 1 skipped in 20.63s
 

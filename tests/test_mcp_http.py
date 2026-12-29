@@ -174,3 +174,65 @@ async def test_http_rejects_invalid_bearer_for_mcp(settings, service, admin_toke
         with pytest.raises(Exception):  # noqa: B017 - SDK wraps the handshake failure
             async with Client(f"{base}/mcp", auth=BearerAuth("mg_invalid_token_000")) as client:
                 await client.list_tools()
+
+
+async def test_demo_workflow_script_registers_two_models(settings, service, admin_token):
+    with running_http_server(settings) as base:
+        env = {
+            **os.environ,
+            "MODELGATE_URL": f"{base}/mcp",
+            "MODELGATE_TOKEN": admin_token,
+            "PYTHONUTF8": "1",
+        }
+        result = subprocess.run(
+            [sys.executable, str(REPO / "examples" / "demo_workflow.py")],
+            cwd=str(REPO),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert '"model_count": 2' in result.stdout
+        assert "fraud-detector v1" in result.stdout
+        assert "house-price-prediction v1" in result.stdout
+        status, _, body = request("GET", f"{base}/api/models", token=admin_token)
+        assert status == 200
+        names = {item["name"] for item in json.loads(body)["items"]}
+        assert names == {"fraud-detector", "house-price-prediction"}
+        status, _, body = request("GET", f"{base}/api/overview", token=admin_token)
+        overview = json.loads(body)
+        assert status == 200
+        assert overview["counts"]["models"] == 2
+        assert overview["counts"]["production_models"] == 2
+        assert overview["counts"]["datasets"] == 2
+        assert overview["counts"]["runs"] == 2
+        assert overview["counts"]["evaluations"] == 2
+        assert overview["counts"]["policies"] == 2
+        assert {item["model"] for item in overview["production_models"]} == {
+            "fraud-detector",
+            "house-price-prediction",
+        }
+        status, _, body = request(
+            "GET", f"{base}/api/card/house-price-prediction", token=admin_token
+        )
+        card = json.loads(body)["markdown"]
+        assert status == 200
+        assert "# Model Card" in card and "house-price-prediction v1" in card
+        assert "rmse" in card.lower() and "25,282" in card
+        status, _, body = request(
+            "GET", f"{base}/api/lineage/house-price-prediction", token=admin_token
+        )
+        lineage = json.loads(body)
+        assert status == 200
+        assert {node["type"] for node in lineage["nodes"]} >= {"dataset", "run", "model_version"}
+        status, _, body = request("GET", f"{base}/api/policies", token=admin_token)
+        policies = {item["name"] for item in json.loads(body)["items"]}
+        assert status == 200 and {"prod-gate", "house-prod-gate"} <= policies
+        status, _, body = request("GET", f"{base}/api/runs?limit=10", token=admin_token)
+        runs = json.loads(body)
+        assert status == 200 and runs["total"] == 2
+        assert {run["experiment"] for run in runs["items"]} == {
+            "fraud-detection",
+            "house-price-prediction",
+        }

@@ -1,2 +1,2 @@
-﻿MODELGATE_UI_OK | models=1 | card=ok | overflow= 0 | screenshot= C:\Users\princ\OneDrive\Documents\deepseek-harness\default-workspace\modelgate-mcp\docs\images\control-room.png
+﻿MODELGATE_UI_OK | models=2 | production=2 | cards=ok | overflow= 0 | screenshot= C:\Users\princ\OneDrive\Documents\deepseek-harness\default-workspace\modelgate-mcp\docs\images\control-room.png
 
